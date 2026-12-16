@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ural Vision Gallery</title>
+<link rel="stylesheet" href="assets/site.css">
+<style>.demo-note{background:#171513;color:#fff;padding:8px 16px;font:14px/1.4 'Golos Text',Arial,sans-serif;text-align:center}.demo-note a{color:#fff;text-decoration:underline}</style>
+</head>
+<body>
+
+<a class="skip-link" href="#main-content">К содержанию</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="logo" href="#/">
+      <span>Ural Vision Gallery</span>
+      <span class="logo-sub">Екатеринбург, Шейнкмана 10</span>
+    </a>
+    <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Меню</button>
+    <nav class="site-nav" id="site-nav" aria-label="Основная навигация">
+      <a href="#/" data-k="home">Главная</a>
+      <a href="#/exhibitions" data-k="exhibitions">Проекты</a>
+      <a href="#/about" data-k="about">О галерее</a>
+      <a href="#/profile" data-k="profile">Личный кабинет</a>
+    </nav>
+    <div class="authbox" id="authbox"></div>
+  </div>
+</header>
+<div class="demo-note">Демонстрационная версия на GitHub Pages: публичные разделы. Вход, отзывы и админ-панель работают в локальной PHP-версии.</div>
+
+<main id="main-content" tabindex="-1">
+  <section class="hero" id="home-hero" hidden>
+    <div class="wrap hero-grid">
+      <div>
+        <p class="kicker">Екатеринбург, Шейнкмана 10</p>
+        <h1>Современное искусство в Екатеринбурге</h1>
+        <p class="hero-lead">Ural Vision Gallery работает в формате белого куба. Галерея основана в 2012 году, формирует фонд современного искусства Ural Vision Foundation и проводит выставки российских и зарубежных художников.</p>
+        <div class="hero-actions">
+          <a class="btn" href="#/exhibitions">Выставки и проекты</a>
+          <a class="btn btn--ghost" href="#/about">История галереи</a>
+        </div>
+      </div>
+      <figure class="hero-figure">
+        <img src="images/gallery.jpg" width="1600" height="1000" fetchpriority="high" alt="Экспозиция в зале Ural Vision Gallery">
+      </figure>
+    </div>
+  </section>
+  <div id="app"></div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="footer-logo" href="#/">Ural Vision Gallery</a>
+        <p class="muted">Пространство современного искусства в Екатеринбурге. Формат белый куб, галерея основана в 2012 году.</p>
+      </div>
+      <div>
+        <h2 class="footer-title">Адрес и связь</h2>
+        <p>Екатеринбург, ул. Шейнкмана, 10<br>
+        <a href="tel:+73433777750">+7 343 377 7750</a><br>
+        <a href="mailto:uralvision.gallery@gmail.com">uralvision.gallery@gmail.com</a></p>
+      </div>
+      <div>
+        <h2 class="footer-title">Режим работы</h2>
+        <p>Вт–сб: 11:00–19:00<br>Вс–пн: выходной</p>
+        <p><a href="https://t.me/uralvisiongallery" target="_blank" rel="noopener">Telegram</a><br>
+        <a href="https://vk.com/uralvisiongallery" target="_blank" rel="noopener">VK</a></p>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2012–2026 Ural Vision Gallery</span>
+      <span>Учебный проект. Данные хранятся в SQLite.</span>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="static-data.js"></script>
+<script src="static-api.js"></script>
+<script>
+const state = {
+  role: 'guest',
+  user: null,
+  admin: null,
+  csrf: '',
+  exhibitions: [],
+  prices: []
+};
+
+const ST_LABEL = {current: 'Сейчас', soon: 'Скоро', archive: 'Архив'};
+const STATUS_LABEL = {pending: 'На модерации', approved: 'Опубликован', rejected: 'Отклонён'};
+
+async function api(path, options = {}) {
+  const opts = {
+    method: options.method || ((options.body !== undefined || options.form) ? 'POST' : 'GET'),
+    headers: {'Accept': 'application/json'},
+    credentials: 'same-origin'
+  };
+  if (state.csrf) {
+    opts.headers['X-CSRF-Token'] = state.csrf;
+  }
+  if (options.body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(options.body);
+  } else if (options.form) {
+    opts.body = options.form;
+  }
+
+  let res;
+  try {
+    res = await fetch('api/' + path, opts);
+  } catch (e) {
+    throw new Error('Нет связи с сервером. Проверьте, запущен ли PHP.');
+  }
+
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch (e) {
+    throw new Error('Сервер вернул некорректный ответ');
+  }
+
+  if (!res.ok || data.ok !== true) {
+    const err = new Error(data.error || ('Ошибка запроса (' + res.status + ')'));
+    err.status = res.status;
+    if (res.status === 401) {
+      state.role = 'guest';
+      state.user = null;
+      state.admin = null;
+    }
+    throw err;
+  }
+  return data;
+}
+
+function applyAuth(data) {
+  state.role = data.role || 'guest';
+  state.user = data.user || null;
+  state.admin = data.admin || null;
+  if (data.csrf) {
+    state.csrf = data.csrf;
+  }
+}
+
+async function loadPublic() {
+  const [ex, prices] = await Promise.all([
+    api('exhibitions.php?action=list'),
+    api('tickets.php?action=prices')
+  ]);
+  state.exhibitions = ex.items || [];
+  state.prices = prices.items || [];
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
+function fmt(d) {
+  if (!d) return '';
+  const p = String(d).slice(0, 10).split('-');
+  if (p.length !== 3) return String(d);
+  return p[2] + '.' + p[1] + '.' + p[0];
+}
+
+function fv(form, name) {
+  const el = form.querySelector('[name="' + name + '"]');
+  return el ? el.value.trim() : '';
+}
+
+function badge(s) {
+  if (s === 'draft') return '<span class="badge badge--arch">Черновик</span>';
+  const cls = {current: 'now', soon: 'soon', archive: 'arch'}[s] || 'arch';
+  return '<span class="badge badge--' + cls + '">' + (ST_LABEL[s] || '') + '</span>';
+}
+
+function statusBadge(s) {
+  if (s === 'approved') return '<span class="badge badge--ok">Опубликован</span>';
+  if (s === 'rejected') return '<span class="badge badge--bad">Отклонён</span>';
+  return '<span class="badge badge--wait">На модерации</span>';
+}
+
+function stars(n) {
+  n = Math.max(0, Math.min(5, Number(n) || 0));
+  return '★'.repeat(n) + '☆'.repeat(5 - n);
+}
+
+function toast(t) {
+  const el = document.getElementById('toast');
+  el.textContent = t;
+  el.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('on'), 3000);
+}
+
+function go(h) {
+  if (location.hash === h) {
+    render();
+  } else {
+    location.hash = h;
+  }
+}
+
+function pic(src, alt, cls, eager) {
+  const wide = (cls || '').indexOf('wide') !== -1;
+  const w = wide ? 1400 : 800;
+  const h = wide ? 1050 : 1000;
+  const load = eager ? ' loading="eager" fetchpriority="high"' : ' loading="lazy"';
+  return '<div class="pic ' + (cls || '') + '">' +
+    '<img src="' + esc(src) + '" alt="' + esc(alt) + '" width="' + w + '" height="' + h + '" decoding="async"' + load +
+    ' onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
+    '<div class="ph" hidden>Изображение не загрузилось: ' + esc(src) + '</div></div>';
+}
+
+function dataTable(headers, rows, emptyText) {
+  if (!rows.length) return '<p class="muted">' + esc(emptyText) + '</p>';
+  return '<div class="table-wrap"><table><thead><tr>' +
+    headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+}
+
+function featureHTML(ex) {
+  return '<a class="feature" href="#/project/' + esc(ex.slug) + '">' +
+    pic(ex.poster, ex.title) +
+    '<div><span class="badge badge--' + ({current: 'now', soon: 'soon', archive: 'arch'}[ex.state] || 'arch') + '">' + (ST_LABEL[ex.state] || '') + '</span>' +
+      '<h3 class="feature-title">' + esc(ex.title) + '</h3>' +
+      '<p class="feature-meta">' + fmt(ex.date_start) + ' – ' + fmt(ex.date_end) + '</p>' +
+      '<p class="feature-text">' + esc(ex.short_description) + '</p>' +
+      '<span class="feature-link">Открыть проект</span>' +
+    '</div></a>';
+}
+
+function projectRow(ex, i) {
+  return '<a class="project-row" href="#/project/' + esc(ex.slug) + '">' +
+    '<span class="row-index" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span>' +
+    '<div class="row-thumb">' + pic(ex.poster, ex.title) + '</div>' +
+    '<div><p class="row-meta"><span class="badge badge--' + ({current: 'now', soon: 'soon', archive: 'arch'}[ex.state] || 'arch') + '">' + (ST_LABEL[ex.state] || '') + '</span>' +
+      '<span>' + fmt(ex.date_start) + ' – ' + fmt(ex.date_end) + '</span></p>' +
+      '<h3 class="row-title">' + esc(ex.title) + '</h3>' +
+      '<p class="row-summary">' + esc(ex.short_description) + '</p></div>' +
+    '</a>';
+}
+
+function loadingHTML() {
+  return '<section class="band"><div class="wrap narrow"><p class="loading" role="status">Загружаем проекты и билеты…</p></div></section>';
+}
+
+function errorHTML(message) {
+  return '<section class="band"><div class="wrap narrow"><h1>Не удалось загрузить страницу</h1>' +
+    '<p>' + esc(message) + '</p>' +
+    '<div class="actions"><button class="btn" type="button" onclick="boot()">Повторить загрузку</button>' +
+    '<a class="btn btn--ghost" href="#/">На главную</a></div></div></section>';
+}
+
+function notFound() {
+  return '<section class="band"><div class="wrap narrow"><h1>Страница не найдена</h1>' +
+    '<p class="muted">Такой страницы нет или проект больше не опубликован.</p>' +
+    '<div class="actions"><a class="btn" href="#/exhibitions">Проекты</a><a class="btn btn--ghost" href="#/">На главную</a></div></div></section>';
+}
+
+/* ---------- Публичная часть ---------- */
+
+function priceListHTML() {
+  if (!state.prices.length) return '<p class="muted">Стоимость билетов уточняется.</p>';
+  return '<ul class="price-list">' + state.prices.map(p => {
+    const price = Number(p.price);
+    return '<li><span class="price-value">' + (price > 0 ? price + ' ₽' : 'Бесплатно') + '</span>' +
+      '<span class="price-label">' + esc(p.title) + '</span></li>';
+  }).join('') + '</ul>';
+}
+
+function homeHTML() {
+  const current = state.exhibitions.find(e => e.state === 'current') || null;
+  const soon = state.exhibitions.filter(e => e.state === 'soon')
+    .sort((a, b) => a.date_start.localeCompare(b.date_start));
+  const feature = current || soon[0] || null;
+  const rest = state.exhibitions
+    .filter(e => e !== feature && (e.state === 'current' || e.state === 'soon'))
+    .sort((a, b) => a.date_start.localeCompare(b.date_start));
+
+  const show = feature
+    ? '<section class="band"><div class="wrap">' +
+        '<div class="section-head"><h2>' + (current ? 'Сейчас в галерее' : 'Скоро в галерее') + '</h2>' +
+        '<a href="#/exhibitions">Все проекты</a></div>' +
+        featureHTML(feature) +
+        (rest.length ? '<div class="project-list project-list--spaced">' + rest.map(projectRow).join('') + '</div>' : '') +
+      '</div></section>'
+    : '<section class="band"><div class="wrap">' +
+        '<div class="section-head"><h2>Сейчас и скоро</h2><a href="#/exhibitions">Все проекты</a></div>' +
+        '<div class="empty"><p>Открытых и анонсированных выставок сейчас нет.</p>' +
+        '<a class="btn btn--ghost" href="#/exhibitions">Смотреть архив проектов</a></div>' +
+      '</div></section>';
+
+  return show +
+  '<section class="band"><div class="wrap split">' +
+    '<div><h2>О галерее</h2>' +
+      '<p>Ural Vision Gallery основана в 2012 году Аллой и Виктором Лощенко в Екатеринбурге. Галерея работает в формате белого куба и развивает фонд современного искусства Ural Vision Foundation.</p>' +
+      '<p>В галерее проходят выставки российских и зарубежных художников, ведётся работа с коллекцией и продажа произведений.</p>' +
+      '<a class="btn btn--ghost" href="#/about">История галереи</a>' +
+    '</div>' +
+    '<figure class="plate split-media"><img src="images/hall-1.jpg" width="1200" height="900" loading="lazy" alt="Экспозиция в зале Ural Vision Gallery"><figcaption>Экспозиция в Ural Vision Gallery</figcaption></figure>' +
+  '</div></section>' +
+
+  '<section class="band band--ink" id="visitors"><div class="wrap info-grid">' +
+    '<div><h2>Посетителям</h2><p class="lead">Галерея находится в центре Екатеринбурга.</p>' +
+      '<dl class="facts">' +
+        '<div><dt>Адрес</dt><dd>Екатеринбург, ул. Шейнкмана, 10</dd></div>' +
+        '<div><dt>Режим работы</dt><dd>Вт–сб: 11:00–19:00<br>Вс–пн: выходной</dd></div>' +
+        '<div><dt>Связь</dt><dd><a href="tel:+73433777750">+7 343 377 7750</a><br><a href="mailto:uralvision.gallery@gmail.com">uralvision.gallery@gmail.com</a></dd></div>' +
+      '</dl>' +
+    '</div>' +
+    '<div><h3>Стоимость посещения</h3>' + priceListHTML() + '</div>' +
+  '</div></section>' +
+
+  '<section class="band band--paper-2" id="subscribe"><div class="wrap subscribe">' +
+    '<div><h2>Анонсы галереи</h2><p class="muted">Оставьте email для подписки на новости о выставках и событиях.</p>' +
+      '<p class="small muted">Учебный проект: рассылка сохраняется в журнале, реальная отправка писем не выполняется.</p></div>' +
+    '<form class="subscribe-form" onsubmit="return onSubscribe(event)">' +
+      '<div class="field"><label for="subscribe-email">Email для анонсов</label>' +
+      '<div class="inline-row"><input id="subscribe-email" type="email" name="email" required placeholder="name@example.com" autocomplete="email"><button class="btn">Подписаться</button></div></div>' +
+    '</form>' +
+  '</div></section>';
+}
+
+async function onSubscribe(ev) {
+  ev.preventDefault();
+  const email = fv(ev.target, 'email').toLowerCase();
+  try {
+    const d = await api('subscribers.php?action=subscribe', {body: {email: email}});
+    toast(d.message || 'Вы подписаны на рассылку');
+    ev.target.reset();
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+function projectsHTML(list, q) {
+  const rank = e => ({current: 0, soon: 1, archive: 2}[e.state] || 3);
+  const sorted = list.slice().sort((a, b) =>
+    (rank(a) - rank(b)) || b.date_start.localeCompare(a.date_start));
+
+  const form = '<form class="search" role="search" onsubmit="return onSearch(event)">' +
+    '<div class="field"><label for="search-q">Поиск по названию, художнику или описанию</label>' +
+    '<input id="search-q" name="q" value="' + esc(q) + '" placeholder="Например, Крик"></div>' +
+    '<div class="search-actions"><button class="btn">Найти</button>' +
+    (q ? '<a class="btn btn--ghost" href="#/exhibitions">Сбросить поиск</a>' : '') + '</div></form>';
+
+  let body;
+  if (sorted.length) {
+    body = '<div class="project-list">' + sorted.map(projectRow).join('') + '</div>';
+  } else if (q) {
+    body = '<div class="empty"><p>По запросу «' + esc(q) + '» проектов не найдено.</p>' +
+      '<a class="btn btn--ghost" href="#/exhibitions">Сбросить поиск</a></div>';
+  } else {
+    body = '<div class="empty"><p>Опубликованных проектов пока нет.</p><a class="btn btn--ghost" href="#/">На главную</a></div>';
+  }
+
+  return '<section class="page-head"><div class="wrap"><h1>Проекты</h1>' +
+    '<p class="lead">Выставки и проекты Ural Vision Gallery: текущие, анонсированные и архивные.</p></div></section>' +
+    '<section class="band band--tight"><div class="wrap">' + form +
+    '<h2 class="catalog-title">' + (q ? 'Результаты поиска' : 'Каталог проектов') + '</h2>' +
+    (q && sorted.length ? '<p class="muted small">Найдено проектов: ' + sorted.length + '. Показаны все, кто подходит под запрос «' + esc(q) + '».</p>' : '') +
+    body + '</div></section>';
+}
+
+function onSearch(ev) {
+  ev.preventDefault();
+  const q = fv(ev.target, 'q');
+  go('#/exhibitions' + (q ? '?q=' + encodeURIComponent(q) : ''));
+  return false;
+}
+
+async function projectHTML(slug) {
+  let ex;
+  try {
+    const d = await api('exhibitions.php?action=get&slug=' + encodeURIComponent(slug));
+    ex = d.item;
+    document.title = ex.title + ' | Ural Vision Gallery';
+  } catch (e) {
+    if (e.status === 404) {
+      document.title = 'Страница не найдена | Ural Vision Gallery';
+      return notFound();
+    }
+    throw e;
+  }
+
+  let reviews = {items: []};
+  try {
+    reviews = await api('reviews.php?action=list&slug=' + encodeURIComponent(slug));
+  } catch (e) {
+    // отзывы не критичны для страницы
+  }
+
+  let claimed = false;
+  if (state.role === 'user') {
+    try {
+      const t = await api('tickets.php?action=mine');
+      claimed = (t.items || []).some(x => x.slug === ex.slug);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  return projectView(ex, reviews, claimed);
+}
+
+function projectView(ex, reviews, claimed) {
+  let ticket;
+  if (ex.state === 'archive') {
+    ticket = '<p class="muted">Выставка завершена, продажа билетов закрыта.</p>';
+  } else {
+    ticket = '<div class="ticket">' +
+      (ex.ticket_url ? '<a class="btn btn--red" href="' + esc(ex.ticket_url) + '" target="_blank" rel="noopener">Купить билет</a>' : '') +
+      (claimed
+        ? '<span class="muted">Вы отметили покупку билета</span>'
+        : '<button class="btn btn--ghost" type="button" onclick="onClaim(' + Number(ex.id) + ')">Я взял билет</button>') +
+    '</div>';
+  }
+
+  const paragraphs = String(ex.longread || '').split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+  const photos = (ex.photos || []).map((p, i) => pic(p.file_path, ex.title + ', фото ' + (i + 1), 'wide')).join('');
+  const artists = (ex.artists || []).length ? ex.artists.join(', ') : 'Не указаны';
+
+  return '' +
+  '<section class="project-head"><div class="wrap">' +
+    '<a class="back-link" href="#/exhibitions">Проекты</a>' +
+    '<div class="project-head-grid">' +
+      '<div>' + pic(ex.poster, ex.title, 'project-poster', true) + '</div>' +
+      '<div>' + badge(ex.state) +
+        '<h1 class="project-title">' + esc(ex.title) + '</h1>' +
+        '<p class="feature-text">' + esc(ex.short_description) + '</p>' +
+        '<dl class="meta">' +
+          '<div><dt>Даты</dt><dd>' + fmt(ex.date_start) + ' – ' + fmt(ex.date_end) + '</dd></div>' +
+          '<div><dt>Место</dt><dd>' + esc(ex.location) + '</dd></div>' +
+          '<div><dt>Художники</dt><dd>' + esc(artists) + '</dd></div>' +
+        '</dl>' +
+        ticket +
+      '</div>' +
+    '</div>' +
+  '</div></section>' +
+  '<section class="band"><div class="wrap narrow"><h2>О проекте</h2>' +
+    (paragraphs.length ? '<div class="prose">' + paragraphs.map(p => '<p>' + esc(p) + '</p>').join('') + '</div>' : '<p class="muted">Описание проекта пока не заполнено.</p>') +
+  '</div></section>' +
+  '<section class="band"><div class="wrap"><h2>Фотографии</h2>' +
+    (photos ? '<div class="photo-grid">' + photos + '</div>' : '<div class="empty"><p>Фотографии экспозиции ещё не добавлены.</p></div>') +
+  '</div></section>' +
+  '<section class="band"><div class="wrap narrow"><h2>Отзывы</h2>' +
+    reviewsPublic(reviews) + reviewForm(ex) +
+  '</div></section>';
+}
+
+function reviewsPublic(data) {
+  const list = data.items || [];
+  if (!list.length) return '<p class="muted">Пока нет опубликованных отзывов. Отзыв появится здесь после проверки модератором.</p>';
+  return list.map(r =>
+    '<div class="review"><div class="stars" role="img" aria-label="Оценка: ' + Number(r.rating) + ' из 5">' + stars(r.rating) + '</div><p>' + esc(r.text) + '</p>' +
+    '<div class="muted small">' + esc(r.name) + ' · ' + fmt(r.created_at) + '</div></div>').join('');
+}
+
+function reviewForm(ex) {
+  if (state.role === 'guest') {
+    return '<div class="notice">Чтобы оставить отзыв, <a href="#/login">войдите в личный кабинет</a>.</div>';
+  }
+  if (state.role === 'admin') {
+    return '<div class="notice">Вы вошли как администратор. Отзывы оставляют только посетители.</div>';
+  }
+  if (ex.state === 'soon') {
+    return '<div class="notice">Отзывы появятся после открытия выставки.</div>';
+  }
+  return '<h3>Оставить отзыв</h3>' +
+    '<form class="form" onsubmit="return onReview(event,' + Number(ex.id) + ')">' +
+      '<div class="field"><label for="review-rating">Оценка</label><select id="review-rating" name="rating"><option value="5">5, отлично</option><option value="4">4, хорошо</option><option value="3">3, нормально</option><option value="2">2, слабо</option><option value="1">1, не понравилось</option></select></div>' +
+      '<div class="field"><label for="review-text">Текст отзыва</label><textarea id="review-text" name="text" rows="4" required minlength="10"></textarea></div>' +
+      '<button class="btn">Отправить на модерацию</button>' +
+    '</form>';
+}
+
+async function onReview(ev, exId) {
+  ev.preventDefault();
+  try {
+    await api('reviews.php?action=create', {body: {
+      exhibition_id: exId,
+      rating: Number(fv(ev.target, 'rating')),
+      text: fv(ev.target, 'text')
+    }});
+    toast('Отзыв отправлен на модерацию');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+async function onClaim(exId) {
+  try {
+    const d = await api('tickets.php?action=claim', {body: {exhibition_id: exId}});
+    toast(d.message || 'Отметка сохранена');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function aboutHTML() {
+  return '' +
+  '<section class="page-head"><div class="wrap"><h1>О галерее</h1>' +
+    '<p class="lead">Ural Vision Gallery: пространство современного искусства в Екатеринбурге.</p></div></section>' +
+  '<section class="band"><div class="wrap split">' +
+    '<div class="prose">' +
+      '<p>Ural Vision Gallery была основана в 2012 году Аллой и Виктором Лощенко в Екатеринбурге как новое экспозиционное пространство международного уровня, возникшее на основе их первого галерейного проекта «Арт-словарь» (2009).</p>' +
+      '<p>Основу деятельности галереи составляет формирование фонда современного искусства Ural Vision Foundation. Помимо коллекционирования, деятельность Ural Vision Gallery также направлена на создание условий для работы российских художников на территории всей России и Уральского региона, в частности на экспонирование и продажу произведений современного искусства.</p>' +
+      '<p>Галерея также занимается консультированием в сфере актуального искусства и культуры, построением взаимодействий и партнёрских связей с департаментами и учреждениями культуры, а также с бизнесом.</p>' +
+    '</div>' +
+    '<figure class="plate"><img src="images/hall-2.jpg" width="1200" height="900" loading="lazy" alt="Экспозиция выставки «Крик» в зале Ural Vision Gallery"><figcaption>Экспозиция выставки «Крик», 2026</figcaption></figure>' +
+  '</div></section>';
+}
+
+/* ---------- Вход и регистрация ---------- */
+
+function authHTML(tab) {
+  const isReg = tab === 'register';
+  return '<section class="band"><div class="wrap narrow">' +
+    '<h1>Личный кабинет</h1>' +
+    '<div class="tabs"><a href="#/login"' + (!isReg ? ' aria-current="page"' : '') + '>Вход</a><a href="#/register"' + (isReg ? ' aria-current="page"' : '') + '>Регистрация</a></div>' +
+    (isReg ? registerForm() : loginForm()) +
+  '</div></section>';
+}
+
+function loginForm() {
+  return '<form class="form" onsubmit="return onLogin(event)">' +
+    '<div class="field"><label for="login-email">Email</label><input id="login-email" name="email" type="email" required autocomplete="username"></div>' +
+    '<div class="field"><label for="login-password">Пароль</label><input id="login-password" name="password" type="password" required autocomplete="current-password"></div>' +
+    '<button class="btn">Войти</button>' +
+    '</form>' +
+    '<p class="muted small">Демо-доступ: user@ural.test / user12345 · admin@ural.test / admin12345</p>';
+}
+
+function registerForm() {
+  return '<form class="form" onsubmit="return onRegister(event)">' +
+    '<div class="field"><label for="register-name">Имя</label><input id="register-name" name="name" required minlength="2" maxlength="100" autocomplete="name"></div>' +
+    '<div class="field"><label for="register-email">Email</label><input id="register-email" name="email" type="email" required autocomplete="email"></div>' +
+    '<div class="field"><label for="register-password">Пароль (не менее 6 символов)</label><input id="register-password" name="password" type="password" minlength="6" required autocomplete="new-password"></div>' +
+    '<label class="check"><input type="checkbox" name="consent" required> Согласен на обработку персональных данных</label>' +
+    '<label class="check"><input type="checkbox" name="subscribe"> Подписаться на рассылку галереи</label>' +
+    '<button class="btn">Зарегистрироваться</button>' +
+    '</form>';
+}
+
+async function onLogin(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    const d = await api('auth.php?action=login', {body: {
+      email: fv(f, 'email').toLowerCase(),
+      password: fv(f, 'password')
+    }});
+    applyAuth(d);
+    await loadPublic();
+    toast('Вы вошли как ' + (d.user ? d.user.name : 'администратор'));
+    go('#/profile');
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+async function onRegister(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  if (!f.querySelector('[name="consent"]').checked) {
+    toast('Нужно согласие на обработку персональных данных');
+    return false;
+  }
+  try {
+    const d = await api('auth.php?action=register', {body: {
+      name: fv(f, 'name'),
+      email: fv(f, 'email').toLowerCase(),
+      password: fv(f, 'password'),
+      consent: true,
+      subscribe: f.querySelector('[name="subscribe"]').checked
+    }});
+    applyAuth(d);
+    await loadPublic();
+    toast('Регистрация завершена');
+    go('#/profile');
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+async function logout() {
+  try {
+    const d = await api('auth.php?action=logout', {body: {}});
+    applyAuth({role: 'guest', csrf: d.csrf});
+    await loadPublic();
+    toast('Вы вышли из аккаунта');
+    go('#/');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ---------- Личный кабинет ---------- */
+
+function notesList(items) {
+  if (!items.length) return '<p class="muted">Уведомлений нет.</p>';
+  return items.map(n =>
+    '<div class="note ' + (n.is_read ? '' : 'unread') + '"><div>' + esc(n.message) + '</div>' +
+    '<div class="muted small">' + fmt(n.created_at) +
+      (n.is_read ? '' : ' · <button class="linkbtn" type="button" onclick="readNote(' + Number(n.id) + ')">Отметить прочитанным</button>') +
+    '</div></div>'
+  ).join('');
+}
+
+async function readNote(id) {
+  try {
+    await api('notifications.php?action=read', {body: {id: id}});
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function readAll() {
+  try {
+    await api('notifications.php?action=read', {body: {all: true}});
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function profileHTML(tab) {
+  if (state.role === 'guest') {
+    return authHTML(tab === 'register' ? 'register' : 'login');
+  }
+
+  const notes = (await api('notifications.php?action=list')).items || [];
+  let body = '';
+
+  if (state.role === 'user') {
+    const [myReviews, myTickets] = await Promise.all([
+      api('reviews.php?action=mine'),
+      api('tickets.php?action=mine')
+    ]);
+
+    const reviews = myReviews.items || [];
+    body += '<h2 class="section-sub">Мои отзывы</h2>' + (reviews.length ? reviews.map(r => {
+      return '<div class="review"><div class="muted small">' + esc(r.title) + ' · ' + fmt(r.created_at) + ' ' + statusBadge(r.status) + '</div>' +
+        '<div class="stars" role="img" aria-label="Оценка: ' + Number(r.rating) + ' из 5">' + stars(r.rating) + '</div><p>' + esc(r.text) + '</p>' +
+        (r.moderator_note ? '<p class="small muted">Комментарий модератора: ' + esc(r.moderator_note) + '</p>' : '') + '</div>';
+    }).join('') : '<p class="muted">Вы ещё не оставляли отзывов. Откройте проект и напишите отзыв.</p>');
+
+    const tickets = myTickets.items || [];
+    const ticketRows = tickets.map(t =>
+      '<tr><td><a href="#/project/' + esc(t.slug) + '">' + esc(t.title) + '</a></td><td>' + fmt(t.created_at) + '</td><td>' + badge(t.state) + '</td></tr>');
+    body += '<h2 class="section-sub">Отмеченные билеты</h2>' +
+      dataTable(['Проект', 'Дата отметки', 'Статус'], ticketRows,
+        'Вы пока не отмечали покупку билетов. Это делается на странице проекта кнопкой «Я взял билет».');
+  } else {
+    body += '<div class="notice">Работа с проектами, отзывами и рассылкой ведётся в панели управления.<br><br>' +
+      '<a class="btn btn--sm" href="#/admin">Перейти в панель управления</a></div>' +
+      '<h2 class="section-sub">Смена пароля администратора</h2>' +
+      '<form class="form" onsubmit="return changeAdminPassword(event)">' +
+        '<div class="field"><label for="admin-current">Текущий пароль</label><input id="admin-current" name="current" type="password" required autocomplete="current-password"></div>' +
+        '<div class="field"><label for="admin-password">Новый пароль (не менее 8 символов)</label><input id="admin-password" name="password" type="password" minlength="8" required autocomplete="new-password"></div>' +
+        '<button class="btn">Изменить пароль</button>' +
+      '</form>';
+  }
+
+  body += '<h2 class="section-sub">Уведомления</h2>' + notesList(notes);
+
+  const name = state.user ? state.user.name : 'Администратор';
+  const login = state.user ? state.user.email : state.admin.login;
+  const roleLabel = state.role === 'admin' ? 'Администратор' : 'Пользователь';
+
+  return '<section class="band"><div class="wrap narrow">' +
+    '<div class="section-head"><h1>Личный кабинет</h1><button class="btn btn--ghost" type="button" onclick="logout()">Выйти</button></div>' +
+    '<p><b>' + esc(name) + '</b><br><span class="muted">' + esc(login) + ' · ' + roleLabel + '</span></p>' +
+    body +
+  '</div></section>';
+}
+
+async function changeAdminPassword(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    await api('users.php?action=admin_password', {body: {
+      current: fv(f, 'current'),
+      password: fv(f, 'password')
+    }});
+    toast('Пароль изменён');
+    f.reset();
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+/* ---------- Панель управления ---------- */
+
+async function adminRoute(sub) {
+  if (state.role !== 'admin') {
+    return '<section class="band"><div class="wrap narrow"><h1>Нет доступа</h1><p>Раздел доступен администратору.</p><a class="btn" href="#/profile">Личный кабинет</a></div></section>';
+  }
+
+  const stats = await api('stats.php');
+  const a = sub[0];
+  const id = sub[1];
+  let page = '';
+
+  if (!a) {
+    page = dashHTML(stats);
+  } else if (a === 'exhibitions' && id === 'new') {
+    const cats = await api('exhibitions.php?action=categories');
+    page = exForm(null, cats.items || []);
+  } else if (a === 'exhibitions' && id) {
+    const [ex, cats] = await Promise.all([
+      api('exhibitions.php?action=get&id=' + encodeURIComponent(id)),
+      api('exhibitions.php?action=categories')
+    ]);
+    page = exForm(ex.item, cats.items || []);
+  } else if (a === 'exhibitions') {
+    const d = await api('exhibitions.php?action=list&all=1');
+    page = exList(d.items || []);
+  } else if (a === 'reviews') {
+    const d = await api('reviews.php?action=moderation&status=all');
+    page = reviewsPage(d.items || []);
+  } else if (a === 'notifications') {
+    const d = await api('notifications.php?action=list');
+    page = '<div class="section-head"><h1>Уведомления</h1><button class="btn btn--ghost btn--sm" type="button" onclick="readAll()">Отметить все прочитанными</button></div>' + notesList(d.items || []);
+  } else if (a === 'newsletter') {
+    const [letters, subs] = await Promise.all([
+      api('newsletter.php?action=list'),
+      api('subscribers.php?action=list')
+    ]);
+    page = newsPage(letters.items || [], subs);
+  } else if (a === 'users') {
+    const d = await api('users.php?action=list');
+    page = usersPage(d.items || []);
+  } else if (a === 'subscribers') {
+    const d = await api('subscribers.php?action=list');
+    page = subscribersPage(d);
+  } else if (a === 'prices') {
+    const d = await api('tickets.php?action=prices');
+    page = pricesPage(d.items || []);
+  } else {
+    page = notFound();
+  }
+
+  const pending = Number(stats.pending_reviews) || 0;
+
+  return '<div class="wrap admin">' + adminSidebar(a || '', pending) + '<div class="admin-main">' + page + '</div></div>';
+}
+
+function adminSidebar(active, pending) {
+  const item = (key, href, title, extra = '') =>
+    '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + title + extra + '</a>';
+
+  return '<aside class="side">' +
+    '<nav class="side-nav" aria-label="Разделы панели управления">' +
+      '<p class="side-title">Каталог</p>' +
+      item('', '#/admin', 'Дашборд') +
+      item('exhibitions', '#/admin/exhibitions', 'Проекты') +
+      '<p class="side-title">Модерация</p>' +
+      item('reviews', '#/admin/reviews', 'Отзывы',
+        Number(pending) ? '<span class="count">' + Number(pending) + '</span>' : '') +
+      item('notifications', '#/admin/notifications', 'Уведомления') +
+      '<p class="side-title">Аудитория</p>' +
+      item('users', '#/admin/users', 'Пользователи') +
+      item('subscribers', '#/admin/subscribers', 'Подписчики') +
+      item('newsletter', '#/admin/newsletter', 'Рассылка') +
+      '<p class="side-title">Настройки</p>' +
+      item('prices', '#/admin/prices', 'Цены на билеты') +
+    '</nav>' +
+    '<div class="side-foot"><a href="#/">На сайт</a>' +
+    '<button class="btn btn--ghost btn--sm" type="button" onclick="logout()">Выйти</button></div>' +
+  '</aside>';
+}
+
+function dashHTML(st) {
+  const ex = st.exhibitions || {};
+  const pending = Number(st.pending_reviews || 0);
+  return '<h1>Панель управления</h1>' +
+    '<div class="dash-grid">' +
+      '<section class="panel">' +
+        '<h2>Отзывы на модерации</h2>' +
+        '<p class="big">' + pending + '</p>' +
+        '<p>' + (pending
+          ? 'Отзывы ждут решения: опубликуйте или отклоните их.'
+          : 'Сейчас отзывов, ожидающих проверки, нет.') + '</p>' +
+        '<a class="btn" href="#/admin/reviews">' + (pending ? 'Открыть модерацию' : 'Открыть журнал отзывов') + '</a>' +
+      '</section>' +
+      '<section class="panel">' +
+        '<h2>Проекты</h2>' +
+        '<div class="dash-list">' +
+          '<div class="dash-row"><a href="#/admin/exhibitions">Текущие</a><b>' + Number(ex.current || 0) + '</b></div>' +
+          '<div class="dash-row"><a href="#/admin/exhibitions">Скоро откроются</a><b>' + Number(ex.soon || 0) + '</b></div>' +
+          '<div class="dash-row"><a href="#/admin/exhibitions">В архиве</a><b>' + Number(ex.archive || 0) + '</b></div>' +
+          '<div class="dash-row"><a href="#/admin/exhibitions">Черновики</a><b>' + Number(ex.drafts || 0) + '</b></div>' +
+        '</div>' +
+        '<a class="btn btn--ghost" href="#/admin/exhibitions/new">Добавить проект</a>' +
+      '</section>' +
+    '</div>' +
+    '<section class="panel">' +
+      '<h2>Аудитория</h2>' +
+      '<div class="dash-list">' +
+        '<div class="dash-row"><a href="#/admin/users">Пользователи</a><b>' + Number(st.users || 0) + '</b></div>' +
+        '<div class="dash-row"><a href="#/admin/subscribers">Подписчики</a><b>' + Number(st.subscribers || 0) + '</b></div>' +
+        '<div class="dash-row"><a href="#/admin/newsletter">Рассылки</a><b>' + Number(st.newsletters || 0) + '</b></div>' +
+        '<div class="dash-row"><span>Отметки «Я взял билет»</span><b>' + Number(st.ticket_claims || 0) + '</b></div>' +
+      '</div>' +
+    '</section>';
+}
+
+function exList(items) {
+  const rows = items.slice().sort((a, b) => b.date_start.localeCompare(a.date_start)).map(e =>
+    '<tr><td>' + esc(e.title) + '</td><td>' + fmt(e.date_start) + ' – ' + fmt(e.date_end) + '</td>' +
+    '<td>' + (e.publish_status === 'draft' ? badge('draft') : badge(e.state)) + '</td>' +
+    '<td>' + (e.publish_status === 'published' ? 'Опубликован' : 'Черновик') + '</td>' +
+    '<td><a href="#/admin/exhibitions/' + Number(e.id) + '">Редактировать</a> · ' +
+    '<button class="linkbtn" type="button" onclick="delEx(' + Number(e.id) + ')">Удалить</button></td></tr>'
+  );
+
+  return '<div class="section-head"><h1>Проекты</h1><a class="btn" href="#/admin/exhibitions/new">Добавить проект</a></div>' +
+    dataTable(['Название', 'Даты', 'Статус', 'Публикация', ''], rows, 'Проектов пока нет. Добавьте первый проект, чтобы он появился в каталоге.');
+}
+
+async function delEx(id) {
+  if (!confirm('Удалить проект? Это действие необратимо.')) return;
+  try {
+    await api('exhibitions.php?action=delete', {body: {id: id}});
+    toast('Проект удалён');
+    await loadPublic();
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function exForm(ex, categories) {
+  const isNew = !ex;
+  const e = ex || {
+    id: 0, title: '', slug: '', category_id: null, date_start: '', date_end: '',
+    location: 'Ural Vision Gallery, ул. Шейнкмана, 10', artists: [], short_description: '',
+    longread: '', poster: '', ticket_url: '', publish_status: 'draft', photos: []
+  };
+
+  const options = categories.map(c =>
+    '<option value="' + Number(c.id) + '"' + (Number(c.id) === Number(e.category_id) ? ' selected' : '') + '>' + esc(c.name) + '</option>'
+  ).join('');
+
+  const photos = (e.photos || []).map(p =>
+    '<div>' + pic(p.file_path, p.caption || e.title, 'wide') +
+    '<button type="button" class="btn btn--sm btn--ghost" onclick="delPhoto(' + Number(p.id) + ')">Удалить фото</button></div>'
+  ).join('');
+
+  return '<h1>' + (isNew ? 'Новый проект' : 'Редактирование проекта') + '</h1>' +
+  '<form class="form wide" id="ex-form" onsubmit="return saveEx(event, ' + (isNew ? 'null' : Number(e.id)) + ')">' +
+    '<div class="field"><label for="ex-title">Название</label><input id="ex-title" name="title" required maxlength="200" value="' + esc(e.title) + '"></div>' +
+    '<div class="row2">' +
+      '<div class="field"><label for="ex-slug">Адрес страницы (латиница, например kric)</label><input id="ex-slug" name="slug" maxlength="120" value="' + esc(e.slug) + '"></div>' +
+      '<div class="field"><label for="ex-category">Направление</label><select id="ex-category" name="category_id"><option value="0">Без категории</option>' + options + '</select></div>' +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label for="ex-date-start">Дата начала</label><input id="ex-date-start" type="date" name="date_start" required value="' + esc(e.date_start) + '"></div>' +
+      '<div class="field"><label for="ex-date-end">Дата окончания</label><input id="ex-date-end" type="date" name="date_end" required value="' + esc(e.date_end) + '"></div>' +
+    '</div>' +
+    '<div class="field"><label for="ex-location">Место</label><input id="ex-location" name="location" maxlength="200" value="' + esc(e.location) + '"></div>' +
+    '<div class="field"><label for="ex-artists">Художники (через запятую)</label><input id="ex-artists" name="artists" value="' + esc((e.artists || []).join(', ')) + '"></div>' +
+    '<div class="field"><label for="ex-short">Краткое описание</label><textarea id="ex-short" name="short_description" rows="2" maxlength="500">' + esc(e.short_description) + '</textarea></div>' +
+    '<div class="field"><label for="ex-longread">Лонгрид (абзацы разделяйте пустой строкой)</label><textarea id="ex-longread" name="longread" rows="10">' + esc(e.longread) + '</textarea></div>' +
+    '<div class="field"><label for="ex-poster">Афиша (путь к файлу)</label><input id="ex-poster" name="poster" maxlength="255" value="' + esc(e.poster) + '">' +
+      '<label for="ex-poster-file">Загрузить файл афиши</label>' +
+      '<input id="ex-poster-file" type="file" accept="image/jpeg,image/png,image/webp" onchange="uploadPoster(this)"><span class="small muted">JPEG, PNG или WebP до 5 МБ</span></div>' +
+    (isNew
+      ? '<div class="notice">Сохраните проект, после этого можно добавить фотографии.</div>'
+      : '<div class="field"><p class="field-label">Фотографии</p>' + (photos ? '<div class="photo-grid">' + photos + '</div>' : '<p class="muted small">Фотографий пока нет.</p>') +
+        '<label for="ex-photo-file">Добавить фотографию</label>' +
+        '<input id="ex-photo-file" type="file" accept="image/jpeg,image/png,image/webp" onchange="addPhoto(this, ' + Number(e.id) + ')"></div>') +
+    '<div class="field"><label for="ex-ticket-url">Ссылка на билеты (необязательно)</label><input id="ex-ticket-url" name="ticket_url" maxlength="500" value="' + esc(e.ticket_url || '') + '"></div>' +
+    '<div class="field"><label for="ex-status">Статус публикации</label><select id="ex-status" name="publish_status">' +
+      '<option value="published"' + (e.publish_status === 'published' ? ' selected' : '') + '>Опубликован</option>' +
+      '<option value="draft"' + (e.publish_status !== 'published' ? ' selected' : '') + '>Черновик</option>' +
+    '</select></div>' +
+    '<button class="btn" type="submit">Сохранить</button> <a class="btn btn--ghost" href="#/admin/exhibitions">Отмена</a>' +
+  '</form>';
+}
+
+async function saveEx(ev, id) {
+  ev.preventDefault();
+  const f = ev.target;
+  const val = n => fv(f, n);
+  const data = {
+    title: val('title'),
+    slug: val('slug'),
+    category_id: Number(val('category_id')) || 0,
+    date_start: val('date_start'),
+    date_end: val('date_end'),
+    location: val('location'),
+    artists: val('artists').split(',').map(s => s.trim()).filter(Boolean),
+    short_description: val('short_description'),
+    longread: val('longread'),
+    poster: val('poster'),
+    ticket_url: val('ticket_url'),
+    publish_status: val('publish_status')
+  };
+  if (data.date_end < data.date_start) {
+    toast('Дата окончания раньше даты начала');
+    return false;
+  }
+  if (id) data.id = id;
+
+  try {
+    await api('exhibitions.php?action=save', {body: data});
+    toast('Проект сохранён');
+    await loadPublic();
+    go('#/admin/exhibitions');
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+async function uploadPoster(input) {
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+  try {
+    const d = await api('exhibitions.php?action=upload_poster', {form: fd});
+    document.querySelector('#ex-form [name="poster"]').value = d.path;
+    toast('Афиша загружена');
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function addPhoto(input, exId) {
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+  fd.append('exhibition_id', String(exId));
+  try {
+    await api('exhibitions.php?action=add_photo', {form: fd});
+    toast('Фотография добавлена');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function delPhoto(id) {
+  if (!confirm('Удалить фотографию?')) return;
+  try {
+    await api('exhibitions.php?action=delete_photo', {body: {id: id}});
+    toast('Фотография удалена');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function reviewsPage(items) {
+  const sorted = items.slice().sort((a, b) =>
+    ((a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1)) || (Number(b.id) - Number(a.id))
+  );
+  return '<h1>Модерация отзывов</h1>' +
+    '<p class="muted">Опубликуйте или отклоните отзыв и оставьте комментарий автору.</p>' +
+    (sorted.length ? sorted.map(revAdmin).join('') : '<p class="muted">Отзывов пока нет. Они появятся после отправки посетителями.</p>');
+}
+
+function revAdmin(r) {
+  const id = Number(r.id);
+  return '<div class="review">' +
+    '<div class="muted small">' + esc(r.exhibition_title) + ' · ' + esc(r.user_name) + ' · ' + fmt(r.created_at) + ' ' + statusBadge(r.status) + '</div>' +
+    '<div class="stars" role="img" aria-label="Оценка: ' + Number(r.rating) + ' из 5">' + stars(r.rating) + '</div>' +
+    '<div class="field"><label for="rt' + id + '">Текст отзыва</label><textarea id="rt' + id + '" rows="3">' + esc(r.text) + '</textarea></div>' +
+    '<div class="field"><label for="rn' + id + '">Комментарий модератора (виден автору)</label><input id="rn' + id + '" value="' + esc(r.moderator_note || '') + '"></div>' +
+    '<div class="actions">' +
+      (r.status !== 'approved' ? '<button class="btn btn--sm" type="button" onclick="modReview(' + id + ', \'approved\')">Опубликовать</button>' : '') +
+      (r.status !== 'rejected' ? '<button class="btn btn--sm btn--ghost" type="button" onclick="modReview(' + id + ', \'rejected\')">Отклонить</button>' : '') +
+      '<button class="btn btn--sm btn--ghost" type="button" onclick="saveRevText(' + id + ', ' + Number(r.rating) + ')">Сохранить текст</button>' +
+      '<button class="btn btn--sm btn--ghost" type="button" onclick="delReview(' + id + ')">Удалить</button>' +
+    '</div></div>';
+}
+
+async function modReview(id, status) {
+  const noteEl = document.getElementById('rn' + id);
+  try {
+    await api('reviews.php?action=moderate', {body: {
+      id: id,
+      status: status,
+      note: noteEl ? noteEl.value.trim() : ''
+    }});
+    toast(status === 'approved' ? 'Отзыв опубликован' : 'Отзыв отклонён');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function saveRevText(id, rating) {
+  const textEl = document.getElementById('rt' + id);
+  if (!textEl) return;
+  try {
+    await api('reviews.php?action=edit', {body: {
+      id: id,
+      text: textEl.value.trim(),
+      rating: Number(rating)
+    }});
+    toast('Текст отзыва сохранён');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function delReview(id) {
+  if (!confirm('Удалить отзыв? Автор получит уведомление.')) return;
+  try {
+    await api('reviews.php?action=delete', {body: {id: id}});
+    toast('Отзыв удалён');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function usersPage(items) {
+  const rows = items.map(u => {
+    const blocked = Number(u.is_blocked) === 1;
+    return '<tr><td>' + esc(u.name) + '</td><td>' + esc(u.email) + '</td>' +
+      '<td>' + (Number(u.subscribed) === 1 ? 'Да' : 'Нет') + '</td>' +
+      '<td>' + Number(u.reviews_count || 0) + '</td>' +
+      '<td>' + Number(u.claims_count || 0) + '</td>' +
+      '<td>' + fmt(u.created_at) + '</td>' +
+      '<td>' + (blocked ? '<span class="badge badge--bad">Заблокирован</span>' : 'Активен') +
+      ' <button class="btn btn--sm btn--ghost" type="button" onclick="toggleBlock(' + Number(u.id) + ', ' + blocked + ')">' +
+        (blocked ? 'Разблокировать' : 'Заблокировать') + '</button></td></tr>';
+  });
+
+  return '<h1>Пользователи</h1>' +
+    dataTable(['Имя', 'Email', 'Подписка', 'Отзывы', 'Билеты', 'Регистрация', 'Статус'], rows, 'Пользователей пока нет. Зарегистрированные посетители появятся здесь.');
+}
+
+async function toggleBlock(id, blocked) {
+  try {
+    await api('users.php?action=block', {body: {id: id, blocked: !blocked}});
+    toast(blocked ? 'Пользователь разблокирован' : 'Пользователь заблокирован');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function subscribersPage(data) {
+  const items = data.items || [];
+  const rows = items.map(s =>
+    '<tr><td>' + esc(s.email) + '</td><td>' + esc(s.name || 'Не указано') + '</td>' +
+    '<td>' + (Number(s.is_active) === 1 ? '<span class="badge badge--ok">Активна</span>' : '<span class="badge badge--arch">Отписана</span>') + '</td>' +
+    '<td>' + fmt(s.created_at) + '</td></tr>'
+  );
+
+  return '<h1>Подписчики</h1>' +
+    '<p class="muted">Активных подписчиков: <b>' + Number(data.active || 0) + '</b></p>' +
+    dataTable(['Email', 'Пользователь', 'Статус', 'Дата'], rows, 'Подписчиков пока нет. Они появятся после подписки на главной странице.');
+}
+
+function newsPage(letters, subs) {
+  const active = Number(subs.active || 0);
+  const registered = (subs.items || []).filter(s => s.user_id && Number(s.is_active) === 1).length;
+  const rows = letters.map(n =>
+    '<tr><td>' + fmt(n.sent_at) + '</td><td>' + esc(n.subject) + '</td>' +
+    '<td>' + esc(n.sent_by || 'Не указан') + '</td><td>' + Number(n.recipients_count || 0) + '</td></tr>'
+  );
+
+  return '<h1>Рассылка</h1>' +
+    '<form class="form wide" onsubmit="return sendNews(event)">' +
+      '<div class="field"><label for="news-audience">Получатели</label><select id="news-audience" name="audience">' +
+        '<option value="all">Все подписчики (' + active + ')</option>' +
+        '<option value="registered">Только зарегистрированные подписчики (' + registered + ')</option>' +
+      '</select></div>' +
+      '<div class="field"><label for="news-subject">Тема</label><input id="news-subject" name="subject" required maxlength="200"></div>' +
+      '<div class="field"><label for="news-body">Текст</label><textarea id="news-body" name="body" rows="6" required maxlength="10000"></textarea></div>' +
+      '<button class="btn" type="submit">Записать рассылку (имитация)</button>' +
+    '</form>' +
+    '<h2 class="section-sub">Журнал рассылок</h2>' +
+    dataTable(['Дата', 'Тема', 'Отправил', 'Получателей'], rows, 'Рассылок ещё не было. Создайте первую рассылку формой выше.');
+}
+
+async function sendNews(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  try {
+    const d = await api('newsletter.php?action=send', {body: {
+      audience: fv(f, 'audience'),
+      subject: fv(f, 'subject'),
+      body: fv(f, 'body')
+    }});
+    toast('Имитация: записей в журнале получателей ' + Number(d.recipients || 0) + ', письма не отправлялись');
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+function priceRowHTML(p) {
+  const row = p || { title: '', price: 0 };
+  return '<div class="price-row">' +
+    '<div class="field"><label>Название тарифа<input name="title" maxlength="255" value="' + esc(row.title || '') + '"></label></div>' +
+    '<div class="field"><label>Цена, ₽<input name="price" type="number" min="0" step="1" value="' + Number(row.price || 0) + '"></label></div>' +
+  '</div>';
+}
+
+function pricesPage(items) {
+  const rows = items.map(priceRowHTML).join('');
+
+  return '<h1>Цены на билеты</h1>' +
+    '<p class="muted">Список выводится на главной странице. 0 ₽ отображается как «Бесплатно».</p>' +
+    '<form onsubmit="return savePrices(event)">' +
+      '<div class="price-rows" id="price-rows">' + rows + '</div>' +
+      '<p><button type="button" class="btn btn--ghost btn--sm" onclick="addPriceRow()">Добавить строку</button></p>' +
+      '<button class="btn" type="submit">Сохранить цены</button>' +
+    '</form>';
+}
+
+function addPriceRow() {
+  const wrap = document.getElementById('price-rows');
+  const div = document.createElement('div');
+  div.innerHTML = priceRowHTML({ title: '', price: 0 });
+  const row = div.firstElementChild;
+  wrap.appendChild(row);
+  const input = row.querySelector('[name="title"]');
+  if (input) input.focus();
+}
+
+async function savePrices(ev) {
+  ev.preventDefault();
+  const rows = Array.from(document.querySelectorAll('#price-rows .price-row')).map(row => ({
+    title: row.querySelector('[name="title"]').value.trim(),
+    price: Number(row.querySelector('[name="price"]').value)
+  }));
+  try {
+    const d = await api('tickets.php?action=prices_save', {body: {items: rows}});
+    toast('Цены сохранены: ' + Number(d.count || 0));
+    await loadPublic();
+    await render();
+  } catch (e) {
+    toast(e.message);
+  }
+  return false;
+}
+
+/* ---------- Маршрутизация ---------- */
+
+let renderSeq = 0;
+
+function closeNav() {
+  const header = document.querySelector('.site-header');
+  const btn = document.getElementById('nav-toggle');
+  if (!header || !btn) return;
+  header.classList.remove('nav-open');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.textContent = 'Меню';
+}
+
+async function render() {
+  const seq = ++renderSeq;
+  const raw = location.hash.replace(/^#/, '') || '/';
+  const qi = raw.indexOf('?');
+  const path = qi === -1 ? raw : raw.slice(0, qi);
+  const params = new URLSearchParams(qi === -1 ? '' : raw.slice(qi + 1));
+  const p = path.split('/').filter(Boolean);
+  const app = document.getElementById('app');
+  const hero = document.getElementById('home-hero');
+  const isHome = p.length === 0 || p[0] === 'visit' || p[0] === 'contacts';
+
+  let html = '';
+  let anchor = null;
+
+  try {
+    if (p.length === 0) {
+      html = homeHTML();
+    } else if (p[0] === 'visit' || p[0] === 'contacts') {
+      html = homeHTML();
+      anchor = p[0] === 'visit' ? 'visitors' : null;
+    } else if (p[0] === 'exhibitions') {
+      const q = (params.get('q') || '').trim();
+      if (q) {
+        const d = await api('exhibitions.php?action=list&q=' + encodeURIComponent(q));
+        html = projectsHTML(d.items || [], q);
+      } else {
+        html = projectsHTML(state.exhibitions, '');
+      }
+    } else if (p[0] === 'project') {
+      html = await projectHTML(p[1]);
+    } else if (p[0] === 'about') {
+      html = aboutHTML();
+    } else if (p[0] === 'login' || p[0] === 'register') {
+      html = await profileHTML(state.role === 'guest' ? p[0] : 'profile');
+    } else if (p[0] === 'profile') {
+      html = await profileHTML('login');
+    } else if (p[0] === 'admin') {
+      html = await adminRoute(p.slice(1));
+    } else {
+      html = notFound();
+    }
+
+    if (seq !== renderSeq) return;
+    if (hero) hero.hidden = !isHome;
+    const titles = {
+      '': 'Ural Vision Gallery | Современное искусство в Екатеринбурге',
+      visit: 'Посетителям | Ural Vision Gallery',
+      contacts: 'Контакты | Ural Vision Gallery',
+      exhibitions: 'Выставки и проекты | Ural Vision Gallery',
+      about: 'О галерее | Ural Vision Gallery',
+      login: 'Вход | Ural Vision Gallery',
+      register: 'Регистрация | Ural Vision Gallery',
+      profile: 'Личный кабинет | Ural Vision Gallery',
+      admin: 'Панель управления | Ural Vision Gallery'
+    };
+    if (p[0] !== 'project') {
+      document.title = titles[p[0] || ''] || 'Страница не найдена | Ural Vision Gallery';
+    }
+    app.innerHTML = html;
+    updateChrome(p[0] || '');
+
+    if (anchor) {
+      const el = document.getElementById(anchor);
+      if (el) el.scrollIntoView();
+    } else {
+      window.scrollTo(0, 0);
+    }
+  } catch (e) {
+    if (seq !== renderSeq) return;
+    if (hero) hero.hidden = true;
+    app.innerHTML = errorHTML(e.message);
+  }
+}
+
+function updateChrome(section) {
+  const key = {
+    '': 'home', visit: 'home', contacts: 'home',
+    exhibitions: 'exhibitions', project: 'exhibitions',
+    about: 'about', login: 'profile', register: 'profile', profile: 'profile'
+  }[section] || '';
+
+  document.querySelectorAll('.site-nav a').forEach(a => {
+    if (a.dataset.k === key) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  closeNav();
+
+  const box = document.getElementById('authbox');
+  if (!box) return;
+  if (state.role === 'guest') {
+    box.innerHTML = '<a class="btn btn--sm btn--ghost" href="#/login">Войти</a>';
+  } else if (state.role === 'admin') {
+    box.innerHTML = '<a href="#/profile">Администратор</a> <span aria-hidden="true">·</span> <a href="#/admin">Панель</a>';
+  } else {
+    box.innerHTML = '<a href="#/profile">' + esc(state.user ? state.user.name : 'Профиль') + '</a>';
+  }
+}
+
+async function boot() {
+  const app = document.getElementById('app');
+  const hero = document.getElementById('home-hero');
+  if (hero) hero.hidden = true;
+  app.innerHTML = loadingHTML();
+  try {
+    const me = await api('auth.php?action=me');
+    applyAuth(me);
+    await loadPublic();
+    await render();
+  } catch (e) {
+    if (hero) hero.hidden = true;
+    app.innerHTML = errorHTML(e.message);
+  }
+}
+
+(function initNav() {
+  const header = document.querySelector('.site-header');
+  const btn = document.getElementById('nav-toggle');
+  if (!header || !btn) return;
+  btn.addEventListener('click', function () {
+    const open = header.classList.toggle('nav-open');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? 'Закрыть' : 'Меню';
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && header.classList.contains('nav-open')) {
+      closeNav();
+      btn.focus();
+    }
+  });
+})();
+
+window.addEventListener('hashchange', render);
+boot();
+</script>
+</body>
+</html>

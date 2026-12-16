@@ -1,0 +1,9 @@
+.DS_Store
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+uvg/data/*.sqlite*
+uvg/uploads/*.jpg
+uvg/uploads/*.jpeg
+uvg/uploads/*.png
+uvg/uploads/*.webp
