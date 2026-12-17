@@ -3,7 +3,9 @@
 Курсовой проект студента гр. 226 Е.А. Подрезова: информационная система
 для представления выставок галереи Ural Vision Gallery (Екатеринбург).
 
-Демонстрационная версия на GitHub Pages: **{{URL}}**
+Демонстрационная версия на GitHub Pages: **https://egorhwater-hash.github.io/ural-vision-gallery/**
+
+Репозиторий: https://github.com/egorhwater-hash/ural-vision-gallery
 
 ## Что где лежит
 
